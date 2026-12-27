@@ -10,6 +10,14 @@ CopyPath 是一个用 C++20 和 WinUI 3 编写的 Windows 11 桌面工具，运�
 
 [编译与启动](#编译与启动) · [使用说明](#使用说明) · [截图保存](#截图保存) · [设置与托盘](#设置与托盘) · [常见问题](#常见问题)
 
+## 界面预览
+
+<p align="center">
+  <img src="docs/pathpaste.png" width="617" alt="PathPaste 主窗口，展示图片和视频的绝对路径、粘贴快捷键、路径格式与截图保存设置">
+</p>
+
+图中选中了设计稿和演示视频。按 **Ctrl + Alt + V**，即可将“最近复制”里的两条路径一起输入到光标位置。
+
 ## 编译与启动
 
 已有程序的用户直接双击 `PathPaste.exe`，并将 `Microsoft.WindowsAppRuntime.Bootstrap.dll` 和它放在同一目录。程序启动时会依次尝试加载 Windows App Runtime 1.4 和 1.6，电脑上需要有其中一个版本的 x64 运行时。
