@@ -54,6 +54,85 @@ bool save(const wchar_t* name, DWORD value)
                            &value, sizeof(value)) == ERROR_SUCCESS;
 }
 
+constexpr wchar_t taskName[] = L"PathPaste";
+
+bool elevated()
+{
+    HANDLE token{};
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return false;
+    TOKEN_ELEVATION info{};
+    DWORD size{};
+    auto ok = GetTokenInformation(token, TokenElevation, &info, sizeof(info), &size);
+    CloseHandle(token);
+    return ok && info.TokenIsElevated;
+}
+
+bool runHidden(wstring const& command)
+{
+    STARTUPINFOW si{sizeof(si)};
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(nullptr, const_cast<wchar_t*>(command.c_str()), nullptr, nullptr,
+                        FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi))
+        return false;
+    WaitForSingleObject(pi.hProcess, 15000);
+    DWORD code{};
+    auto ok = GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return ok && code == 0;
+}
+
+bool schtasks(wstring const& args)
+{
+    wchar_t system[32768]{};
+    auto length = GetSystemDirectoryW(system, ARRAYSIZE(system));
+    if (!length || length >= ARRAYSIZE(system)) return false;
+    return runHidden(L"\"" + wstring(system) + L"\\schtasks.exe\" " + args);
+}
+
+bool legacyStartup()
+{
+    return RegGetValueW(HKEY_CURRENT_USER, startup, L"PathPaste", RRF_RT_REG_SZ,
+                        nullptr, nullptr, nullptr) == ERROR_SUCCESS;
+}
+
+bool taskExists()
+{
+    return schtasks(L"/Query /TN \"" + wstring(taskName) + L"\"");
+}
+
+bool createTask()
+{
+    wchar_t exe[32768]{};
+    if (!GetModuleFileNameW(nullptr, exe, ARRAYSIZE(exe))) return false;
+    return schtasks(L"/Create /TN \"" + wstring(taskName) + L"\" /TR \"\\\"" + exe +
+                    L"\\\" --tray\" /SC ONLOGON /RL HIGHEST /F");
+}
+
+// Runs elevated: register a highest-privilege logon task so startup never prompts UAC.
+bool updateStartup(bool on)
+{
+    if (!elevated()) {
+        if (!on) {
+            auto error = RegDeleteKeyValueW(HKEY_CURRENT_USER, startup, L"PathPaste");
+            return error == ERROR_SUCCESS || error == ERROR_FILE_NOT_FOUND;
+        }
+        wchar_t exe[32768]{};
+        GetModuleFileNameW(nullptr, exe, ARRAYSIZE(exe));
+        auto command = L"\"" + wstring(exe) + L"\" --tray";
+        return RegSetKeyValueW(HKEY_CURRENT_USER, startup, L"PathPaste", REG_SZ,
+                               command.c_str(), DWORD((command.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
+    }
+    if (!on) {
+        schtasks(L"/Delete /TN \"" + wstring(taskName) + L"\" /F");
+        RegDeleteKeyValueW(HKEY_CURRENT_USER, startup, L"PathPaste");
+        return !taskExists() && !legacyStartup();
+    }
+    if (!createTask()) return false;
+    RegDeleteKeyValueW(HKEY_CURRENT_USER, startup, L"PathPaste");
+    return true;
+}
+
 fs::path cacheDir()
 {
     wchar_t exe[32768]{};
@@ -389,19 +468,13 @@ struct App : ApplicationT<App, Markup::IXamlMetadataProvider>
                     status(L"无法打开缓存目录");
             } catch (...) { status(L"无法创建缓存目录"); }
         });
+        if (elevated() && legacyStartup() && createTask())
+            RegDeleteKeyValueW(HKEY_CURRENT_USER, startup, L"PathPaste");
         auto start = control<ToggleSwitch>(L"Startup");
-        start.IsOn(RegGetValueW(HKEY_CURRENT_USER, startup, L"PathPaste", RRF_RT_REG_SZ,
-                                nullptr, nullptr, nullptr) == ERROR_SUCCESS);
+        start.IsOn(taskExists() || legacyStartup());
         start.Toggled([this](auto&&, auto&&) {
-            auto toggle = control<ToggleSwitch>(L"Startup");
-            wchar_t exe[32768]{};
-            GetModuleFileNameW(nullptr, exe, 32768);
-            auto command = L"\"" + wstring(exe) + L"\" --tray";
-            auto error = toggle.IsOn() ?
-                RegSetKeyValueW(HKEY_CURRENT_USER, startup, L"PathPaste", REG_SZ,
-                                command.c_str(), DWORD((command.size()+1)*sizeof(wchar_t))) :
-                RegDeleteKeyValueW(HKEY_CURRENT_USER, startup, L"PathPaste");
-            if (error) status(L"无法更新开机启动设置");
+            if (!updateStartup(control<ToggleSwitch>(L"Startup").IsOn()))
+                status(L"无法更新开机启动设置");
         });
         setListening(true);
         control<ToggleSwitch>(L"Listen").Toggled([this](auto&&, auto&&) {
@@ -464,9 +537,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     }
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     init_apartment(apartment_type::single_threaded);
-    if (FAILED(MddBootstrapInitialize(0x00010004, nullptr, {})) &&
-        FAILED(MddBootstrapInitialize(0x00010006, nullptr, {}))) {
-        MessageBoxW(nullptr, L"无法加载 Windows App Runtime 1.4 或 1.6 x64，请检查运行时安装。", L"PathPaste", MB_ICONERROR);
+    if (FAILED(MddBootstrapInitialize(0x00010008, nullptr, {})) &&
+        FAILED(MddBootstrapInitialize(0x00010006, nullptr, {})) &&
+        FAILED(MddBootstrapInitialize(0x00010004, nullptr, {}))) {
+        MessageBoxW(nullptr, L"无法加载 Windows App Runtime 1.4、1.6 或 1.8 x64，请检查运行时安装。", L"PathPaste", MB_ICONERROR);
         return 1;
     }
     Application::Start([](auto&&) { make<App>(); });

@@ -21,4 +21,4 @@ if not exist work\generated.ok (
  echo ok>work\generated.ok
 )
 copy /y work\runtimes\win-x64\native\Microsoft.WindowsAppRuntime.Bootstrap.dll outputs\ >nul
-cl /nologo /std:c++20 /EHsc /utf-8 /O1 /MT /bigobj /Iwork\gen /Iwork\include /Fowork\ /Feoutputs\PathPaste.exe main.cpp /link /subsystem:windows work\lib\win10-x64\Microsoft.WindowsAppRuntime.Bootstrap.lib windowsapp.lib user32.lib shell32.lib advapi32.lib ole32.lib comctl32.lib windowscodecs.lib gdi32.lib
+cl /nologo /std:c++20 /EHsc /utf-8 /O1 /MT /bigobj /Iwork\gen /Iwork\include /Fowork\ /Feoutputs\PathPaste.exe main.cpp /link /subsystem:windows /MANIFEST:EMBED /MANIFESTUAC:"level='highestAvailable' uiAccess='false'" work\lib\win10-x64\Microsoft.WindowsAppRuntime.Bootstrap.lib windowsapp.lib user32.lib shell32.lib advapi32.lib ole32.lib comctl32.lib windowscodecs.lib gdi32.lib
